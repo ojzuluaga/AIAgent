@@ -1,0 +1,12 @@
+[
+  {"document_id": "1010101010", "line": "3001112233", "name": "Laura Gómez", "plan": "Plan Ilimitado 30 GB", "balance_cop": 0, "data_left_gb": 12.5, "status": "active", "due_date": "2026-12-20"},
+  {"document_id": "2020202020", "line": "3102223344", "name": "Carlos Ruiz", "plan": "Plan Prepago Recarga", "balance_cop": 8500, "data_left_gb": 1.2, "status": "active", "due_date": null},
+  {"document_id": "3030303030", "line": "3203334455", "name": "Andrea Torres", "plan": "Plan Hogar Fibra 300 Mbps", "balance_cop": 95000, "data_left_gb": null, "status": "suspended", "due_date": "2026-11-30"},
+  {"document_id": "4040404040", "line": "3154445566", "name": "Julián Martínez", "plan": "Plan Ilimitado 50 GB", "balance_cop": 0, "data_left_gb": 40.0, "status": "active", "due_date": "2026-12-28"},
+  {"document_id": "5050505050", "line": "3015556677", "name": "Valentina Rojas", "plan": "Plan Empresarial 5 líneas", "balance_cop": 420000, "data_left_gb": 85.0, "status": "active", "due_date": "2026-12-15"},
+  {"document_id": "6060606060", "line": "3126667788", "name": "Santiago Pérez", "plan": "Plan Prepago Recarga", "balance_cop": 0, "data_left_gb": 0.0, "status": "active", "due_date": null},
+  {"document_id": "7070707070", "line": "3017778899", "name": "Camila Herrera", "plan": "Plan Ilimitado 30 GB", "balance_cop": 63900, "data_left_gb": 5.4, "status": "active", "due_date": "2026-12-10"},
+  {"document_id": "8080808080", "line": "3168889900", "name": "Mateo Castro", "plan": "Plan Hogar Fibra 500 Mbps", "balance_cop": 0, "data_left_gb": null, "status": "active", "due_date": "2027-01-05"},
+  {"document_id": "9090909090", "line": "3209990011", "name": "Isabella Vargas", "plan": "Plan Ilimitado 50 GB", "balance_cop": 129800, "data_left_gb": 22.0, "status": "suspended", "due_date": "2026-11-25"},
+  {"document_id": "1112131415", "line": "3051234567", "name": "Daniel Moreno", "plan": "Plan Prepago Recarga", "balance_cop": 15000, "data_left_gb": 3.8, "status": "active", "due_date": null}
+]

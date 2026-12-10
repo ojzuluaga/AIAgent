@@ -1,0 +1,13 @@
+# One-click deploy on Render (render.com): New + > Blueprint > select this repository.
+services:
+  - type: web
+    name: telcodemo-tools
+    runtime: python
+    plan: free
+    rootDir: projects/01-telco-voice-agent
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: TOOLS_API_KEY
+        generateValue: true
