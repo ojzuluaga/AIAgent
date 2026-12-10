@@ -1,0 +1,4 @@
+phone_number,customer_name,reminder_type,amount_due,due_date,appointment,consent
++57YOURNUMBER,Oscar Zuluaga,payment,95000,2026-12-20,,yes
++573001112233,Laura Gómez,appointment,,,"jueves 18 de diciembre a las 10 de la mañana, instalación de fibra",yes
++573102223344,Carlos Ruiz,payment,63900,2026-12-15,,no

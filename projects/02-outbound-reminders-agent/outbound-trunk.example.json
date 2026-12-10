@@ -1,0 +1,9 @@
+{
+  "trunk": {
+    "name": "Outbound trunk for reminders",
+    "address": "your-trunk.pstn.twilio.com",
+    "numbers": ["+1XXXXXXXXXX"],
+    "auth_username": "your-sip-username",
+    "auth_password": "your-sip-password"
+  }
+}

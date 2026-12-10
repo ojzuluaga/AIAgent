@@ -1,0 +1,5 @@
+livekit-agents>=1.9
+livekit-api>=1.0
+python-dotenv>=1.0
+holidays>=0.60
+pytest>=8.0

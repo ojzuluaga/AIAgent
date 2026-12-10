@@ -9,7 +9,7 @@ Author: **Oscar Zuluaga** — 25+ years in telecom (SIP, SBC, IMS, 5G Core), lea
 | # | Project | What it shows | Stack | Status |
 |---|---------|---------------|-------|--------|
 | 01 | [Telco voice agent](projects/01-telco-voice-agent/) | Spanish-language customer-care voice agent for a mobile operator, reachable by phone (Twilio and SIP trunk), calling a Python backend as tools | ElevenLabs Agents, Python, FastAPI, Twilio, SIP | In progress |
-| 02 | Outbound collections / reminders agent | Agent that places outbound calls, confirms appointments or payments and logs the result | ElevenLabs Agents, Python | Planned |
+| 02 | [Outbound reminders & collections agent](projects/02-outbound-reminders-agent/) | Agent that places outbound calls in Spanish, reminds payments or appointments, logs the outcome and respects Colombia's legal calling hours | LiveKit Agents, Python, SIP trunk | In progress |
 | 03 | AIOps incident agent | Agent that reads network alarms, groups them into incidents and proposes a root cause and next action | LLM API, Python | Planned |
 | 04 | WhatsApp service agent | Text agent on WhatsApp that opens and tracks service requests | WhatsApp Business API, Python | Planned |
 | 05 | Contact-center QA agent | Agent that scores recorded calls against a quality checklist and summarizes coaching points | Speech-to-text, LLM API, Python | Planned |
