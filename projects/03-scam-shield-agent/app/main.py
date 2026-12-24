@@ -13,7 +13,7 @@ Agent tools (webhook tools in ElevenLabs, header X-API-Key):
 Demo endpoints (for the Loom recording):
   GET  /health                      service check
   GET  /                            live console: requests, cases, SMS (refreshes every 2 s)
-  POST /demo/reset                  put the demo back to its starting state
+  POST /demo/reset                  put the demo back to its starting state (button on the console)
 """
 
 from __future__ import annotations
@@ -30,7 +30,7 @@ from pathlib import Path
 from typing import Literal, Optional
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
 DATA_FILE = Path(__file__).resolve().parent.parent / "data" / "demo_data.json"
@@ -200,10 +200,10 @@ def activate_scam_shield(req: CustomerRequest) -> dict:
 # ---------- demo endpoints ----------
 
 @app.post("/demo/reset")
-def demo_reset() -> dict:
+def demo_reset() -> RedirectResponse:
     reset_state()
     event("Demo reset: SIM swap SW-5521 on hold")
-    return {"status": "reset"}
+    return RedirectResponse("/", status_code=303)
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -234,6 +234,7 @@ table{{width:100%;border-collapse:collapse;font-size:14px}} td{{padding:7px 6px;
 .on_hold{{background:#5C3B07;color:#FFD38A}} .blocked,.on{{background:#0F4D33;color:#7CF0B5}}
 .off{{background:#33404F;color:#B7C3D0}} .empty{{color:#5E7088}}
 </style></head><body>
+<form method="post" action="/demo/reset" style="float:right"><button style="background:#23364F;color:#E8EEF5;border:0;border-radius:8px;padding:8px 14px;cursor:pointer">Reset demo</button></form>
 <h1>TelcoDemo · Fraud Console</h1><p class="sub">Live view of what Ava does during the call</p>
 <div class="grid">
 <div class="card"><h2>SIM swap requests</h2><table>{reqs}</table></div>
