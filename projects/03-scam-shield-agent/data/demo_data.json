@@ -1,0 +1,10 @@
+{
+  "customers": [
+    {"customer_id": "C-1001", "name": "Laura Gómez", "line": "3001112233", "birth_year": "1988", "plan": "Postpaid 40GB", "scam_shield": false},
+    {"customer_id": "C-1002", "name": "Andrés Rojas", "line": "3157654321", "birth_year": "1975", "plan": "Postpaid 20GB", "scam_shield": true},
+    {"customer_id": "C-1003", "name": "Marcela Díaz", "line": "3209988776", "birth_year": "1992", "plan": "Prepaid", "scam_shield": false}
+  ],
+  "requests": [
+    {"request_id": "SW-5521", "customer_id": "C-1001", "type": "SIM replacement", "channel": "in store", "location": "TelcoDemo store, Unicentro, Bogotá", "requested_at": "today 9:00 a.m.", "status": "on_hold"}
+  ]
+}

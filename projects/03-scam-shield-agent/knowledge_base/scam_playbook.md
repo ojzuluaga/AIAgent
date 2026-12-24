@@ -52,3 +52,10 @@ Internal reference for TelcoDemo's fraud protection agents. Use it to identify s
 ## Case numbers
 
 Fraud cases use the format FR-XXXX. Customers receive the case number by SMS.
+
+## SIM change alerts
+
+- TelcoDemo sends an SMS every time someone requests a SIM replacement or a number port on a line.
+- The request stays ON HOLD for 30 minutes so the line owner can stop it by calling the fraud line.
+- If the customer did not make the request, the agent blocks it, opens a high-risk case and the customer keeps using their current SIM with no change.
+- The SMS never includes a link and never asks for codes. A "SIM change" message with a link is itself a scam.

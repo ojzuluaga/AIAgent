@@ -11,3 +11,14 @@ services:
     envVars:
       - key: TOOLS_API_KEY
         generateValue: true
+  - type: web
+    name: scam-shield-tools
+    runtime: python
+    plan: free
+    rootDir: projects/03-scam-shield-agent
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: TOOLS_API_KEY
+        generateValue: true
