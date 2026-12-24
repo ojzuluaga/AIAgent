@@ -35,7 +35,7 @@ uvicorn app.main:app --reload    # console at http://localhost:8000
 python -m pytest -q
 ```
 
-**Before each demo take:** `curl -X POST https://<url>/demo/reset` and open `https://<url>/` next to the call. The console shows the request switching from *on hold* to *blocked*, the case and the SMS as Ava works.
+**Before each demo take:** open `https://<url>/` and click **Reset demo**. Keep the console next to the call. The console shows the request switching from *on hold* to *blocked*, the case and the SMS as Ava works.
 
 ## Demo caller (fictional)
 
