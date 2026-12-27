@@ -12,7 +12,8 @@ Agent tools (webhook tools in ElevenLabs, header X-API-Key):
 
 Demo endpoints (for the Loom recording):
   GET  /health                      service check
-  GET  /                            live console: requests, cases, SMS (refreshes every 2 s)
+  GET  /                            live fraud operations console (updates itself every second)
+  GET  /api/state                   the console's data as JSON
   POST /demo/reset                  put the demo back to its starting state (button on the console)
 """
 
@@ -30,10 +31,12 @@ from pathlib import Path
 from typing import Literal, Optional
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import FileResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
 DATA_FILE = Path(__file__).resolve().parent.parent / "data" / "demo_data.json"
+CONSOLE_FILE = Path(__file__).resolve().parent / "static" / "console.html"
+HOLD_SECONDS = 30 * 60
 API_KEY = os.getenv("TOOLS_API_KEY", "")  # empty = no key required (local testing only)
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -48,9 +51,18 @@ STATE: dict = {}
 def reset_state() -> None:
     STATE.clear()
     STATE.update(copy.deepcopy(SEED))
+    started = time.time()
     STATE["cases"] = []
-    STATE["sms"] = []
     STATE["events"] = []
+    STATE["verification"] = {"status": "pending", "attempts": 0, "customer_id": None, "at": None}
+    for r in STATE["requests"]:
+        r["hold_started"] = started
+        r["hold_expires"] = started + HOLD_SECONDS
+        r["resolved_at"] = None
+    laura = STATE["customers"][0]
+    STATE["sms"] = [{"to": f"••{laura['line'][-4:]}", "at": started - 240, "kind": "alert",
+                     "text": "TelcoDemo: a SIM replacement was requested for your line at TelcoDemo Unicentro. "
+                             "If it wasn't you, call our fraud line *611. We will never ask you for codes."}]
 
 
 reset_state()
@@ -72,8 +84,9 @@ def now() -> str:
     return datetime.now(timezone.utc).strftime("%H:%M:%S UTC")
 
 
-def event(text: str) -> None:
-    STATE["events"].insert(0, {"time": now(), "text": text})
+def event(text: str, kind: str = "info") -> None:
+    STATE["events"].insert(0, {"time": now(), "at": time.time(), "kind": kind, "text": text})
+    del STATE["events"][40:]
     log.info(text)
 
 
@@ -137,14 +150,18 @@ def verify_customer(req: VerifyRequest) -> dict:
         if customer["line"].endswith(last4) and len(last4) == 4:
             first_name = simplify(customer["name"]).split()[0]
             if customer["birth_year"] == year and first_name in name:
-                event(f"Identity verified: {customer['name']} (line ••{last4})")
+                STATE["verification"] = {"status": "verified", "attempts": STATE["verification"]["attempts"] + 1,
+                                         "customer_id": customer["customer_id"], "at": time.time()}
+                event(f"Identity verified: {customer['name']} (line ••{last4})", "verify")
                 return {
                     "verified": True,
                     "customer_id": customer["customer_id"],
                     "first_name": customer["name"].split()[0],
                     "has_scam_shield": customer["scam_shield"],
                 }
-    event(f"Verification failed for line ••{last4}")
+    STATE["verification"] = {**STATE["verification"], "status": "failed",
+                             "attempts": STATE["verification"]["attempts"] + 1, "at": time.time()}
+    event(f"Verification failed for line ••{last4}", "fail")
     return {"verified": False,
             "message": "The details do not match our records. Ask the customer to check them once."}
 
@@ -167,7 +184,8 @@ def block_sim_swap(req: BlockRequest) -> dict:
             if r["status"] != "on_hold":
                 return {"blocked": False, "message": f"Request {r['request_id']} is already {r['status']}."}
             r["status"] = "blocked"
-            event(f"SIM swap {r['request_id']} BLOCKED – {r['location']}")
+            r["resolved_at"] = time.time()
+            event(f"SIM swap {r['request_id']} blocked by Ava – {r['location']}", "block")
             return {"blocked": True, "request_id": r["request_id"],
                     "message": "The request was rejected. The customer's current SIM keeps working."}
     return {"blocked": False, "message": "No request with that ID on this customer's line."}
@@ -178,11 +196,13 @@ def create_fraud_case(req: CaseRequest) -> dict:
     customer = get_customer(req.customer_id)
     case_id = f"FR-{4801 + len(STATE['cases'])}"
     STATE["cases"].append({"case_id": case_id, "customer": customer["name"], "scam_type": req.scam_type,
-                           "risk_level": req.risk_level, "summary": req.summary, "time": now()})
+                           "risk_level": req.risk_level, "summary": req.summary, "time": now(),
+                           "at": time.time()})
     sms = (f"TelcoDemo: we opened fraud case {case_id}. Any SIM change on your line was stopped. "
            "We will never ask you for codes or passwords.")
-    STATE["sms"].insert(0, {"to": f"••{customer['line'][-4:]}", "text": sms, "time": now()})
-    event(f"Fraud case {case_id} opened ({req.risk_level} risk) + SMS sent")
+    STATE["sms"].append({"to": f"••{customer['line'][-4:]}", "text": sms, "at": time.time(), "kind": "case"})
+    event(f"Fraud case {case_id} opened ({req.risk_level} risk)", "case")
+    event(f"Confirmation SMS sent to ••{customer['line'][-4:]}", "sms")
     return {"case_id": case_id, "sms_sent": True}
 
 
@@ -192,7 +212,8 @@ def activate_scam_shield(req: CustomerRequest) -> dict:
     if customer["scam_shield"]:
         return {"activated": False, "message": "Scam Shield is already active on this line."}
     customer["scam_shield"] = True
-    event(f"Scam Shield ACTIVATED for {customer['name']} (first month free)")
+    customer["scam_shield_at"] = time.time()
+    event(f"Scam Shield activated for {customer['name']} – first month free", "shield")
     return {"activated": True, "price": "6,900 pesos per month", "first_month_free": True,
             "includes": "scam call alerts, SIM swap lock, priority fraud team"}
 
@@ -202,44 +223,17 @@ def activate_scam_shield(req: CustomerRequest) -> dict:
 @app.post("/demo/reset")
 def demo_reset() -> RedirectResponse:
     reset_state()
-    event("Demo reset: SIM swap SW-5521 on hold")
+    event("Demo reset: SIM swap SW-5521 on hold, owner alerted by SMS", "reset")
     return RedirectResponse("/", status_code=303)
 
 
-@app.get("/", response_class=HTMLResponse)
-def console() -> str:
-    def rows(items, cols):
-        if not items:
-            return f"<tr><td colspan='{len(cols)}' class='empty'>—</td></tr>"
-        return "".join("<tr>" + "".join(f"<td>{i.get(c, '')}</td>" for c in cols) + "</tr>" for i in items)
+@app.get("/api/state")
+def api_state() -> dict:
+    return {"server_time": time.time(), "customers": STATE["customers"], "requests": STATE["requests"],
+            "verification": STATE["verification"], "cases": STATE["cases"], "sms": STATE["sms"],
+            "events": STATE["events"]}
 
-    reqs = "".join(
-        f"<tr><td>{r['request_id']}</td><td>{r['type']}</td><td>{r['location']}</td>"
-        f"<td>{r['requested_at']}</td><td><span class='pill {r['status']}'>{r['status'].replace('_', ' ')}</span></td></tr>"
-        for r in STATE["requests"])
-    shield = "".join(
-        f"<tr><td>{c['name']}</td><td>••{c['line'][-4:]}</td>"
-        f"<td><span class='pill {'on' if c['scam_shield'] else 'off'}'>{'active' if c['scam_shield'] else 'off'}</span></td></tr>"
-        for c in STATE["customers"])
-    return f"""<!DOCTYPE html><html><head><meta charset="utf-8"><title>TelcoDemo Fraud Console</title>
-<meta http-equiv="refresh" content="2">
-<style>
-body{{font-family:Inter,system-ui,sans-serif;background:#0E1B2E;color:#E8EEF5;margin:0;padding:28px}}
-h1{{font-size:22px;margin:0 0 4px}} p.sub{{color:#9FB0C3;margin:0 0 22px}}
-.grid{{display:grid;grid-template-columns:1fr 1fr;gap:18px}}
-.card{{background:#16263D;border-radius:12px;padding:16px 18px}}
-h2{{font-size:14px;text-transform:uppercase;letter-spacing:.06em;color:#9FB0C3;margin:0 0 10px}}
-table{{width:100%;border-collapse:collapse;font-size:14px}} td{{padding:7px 6px;border-top:1px solid #23364F}}
-.pill{{padding:3px 10px;border-radius:99px;font-size:12px;font-weight:600}}
-.on_hold{{background:#5C3B07;color:#FFD38A}} .blocked,.on{{background:#0F4D33;color:#7CF0B5}}
-.off{{background:#33404F;color:#B7C3D0}} .empty{{color:#5E7088}}
-</style></head><body>
-<form method="post" action="/demo/reset" style="float:right"><button style="background:#23364F;color:#E8EEF5;border:0;border-radius:8px;padding:8px 14px;cursor:pointer">Reset demo</button></form>
-<h1>TelcoDemo · Fraud Console</h1><p class="sub">Live view of what Ava does during the call</p>
-<div class="grid">
-<div class="card"><h2>SIM swap requests</h2><table>{reqs}</table></div>
-<div class="card"><h2>Scam Shield</h2><table>{shield}</table></div>
-<div class="card"><h2>Fraud cases</h2><table>{rows(STATE['cases'], ['case_id', 'risk_level', 'summary'])}</table></div>
-<div class="card"><h2>SMS sent</h2><table>{rows(STATE['sms'], ['time', 'to', 'text'])}</table></div>
-<div class="card" style="grid-column:1/3"><h2>Activity</h2><table>{rows(STATE['events'][:8], ['time', 'text'])}</table></div>
-</div></body></html>"""
+
+@app.get("/")
+def console() -> FileResponse:
+    return FileResponse(CONSOLE_FILE, media_type="text/html")
