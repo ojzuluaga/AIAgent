@@ -265,9 +265,14 @@ def activate_scam_shield(req: CustomerRequest) -> dict:
 
 # ---------- call lifecycle webhooks ----------
 
-@app.post("/webhooks/call_start", dependencies=[Depends(require_key)])
+@app.post("/webhooks/call_start")
 async def call_start(request: Request) -> dict:
     """ElevenLabs calls this when a phone call reaches the agent, before Ava speaks."""
+    if API_KEY and request.headers.get("x-api-key", "") != API_KEY:
+        sent = sorted(h for h in request.headers.keys() if h.lower() not in ("host", "content-length", "content-type",
+                      "accept", "accept-encoding", "user-agent", "connection") and not h.lower().startswith(("x-forwarded", "cf-", "rndr", "true-client", "traceparent")))
+        event(f"Call-start webhook rejected: X-API-Key missing or wrong (headers received: {', '.join(sent) or 'none'})", "fail")
+        raise HTTPException(status_code=401, detail="Invalid API key")
     body = await request.json()
     caller_id = str(body.get("caller_id") or "")
     customer = customer_for_caller(caller_id)
