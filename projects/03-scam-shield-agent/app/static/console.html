@@ -54,6 +54,18 @@ button.reset:hover{border-color:var(--muted)}
 .note{font-size:12px;color:var(--muted);margin-top:12px;line-height:1.5}
 .note b{color:var(--text);font-weight:600}
 
+.callbar{display:flex;align-items:center;gap:10px;font-size:13px;background:rgba(8,17,31,.45);border:1px solid var(--line);border-radius:10px;padding:9px 12px;margin-bottom:14px;color:var(--muted)}
+.callbar .ph{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;background:#1C3254;font-size:13px;flex:none}
+.callbar.live{border-color:rgba(47,209,139,.45);color:var(--text)}
+.callbar.live .ph{background:var(--green);animation:pulse 1.6s infinite}
+.callbar.ended{color:var(--text)}
+.callbar .dur{margin-left:auto;color:var(--muted)}
+.evals{display:flex;flex-direction:column;gap:6px;margin-top:12px}
+.eval{display:flex;align-items:center;gap:9px;font-size:12.5px}
+.eval .ic{width:18px;height:18px;border-radius:50%;display:grid;place-items:center;font-size:10px;flex:none}
+.eval.success .ic{background:var(--green);color:#06201A} .eval.failure .ic{background:var(--red);color:#2A0609}
+.eval.unknown .ic{background:#33404F;color:var(--muted)}
+.check.warn .ic{background:var(--amber);border-color:var(--amber);color:#2A1A00}
 /* request */
 .request{grid-area:request}
 .req-head{display:flex;align-items:baseline;gap:12px}
@@ -134,7 +146,7 @@ button.reset:hover{border-color:var(--muted)}
 <body>
 <header>
   <div class="logo">T</div>
-  <div class="brand"><h1>TelcoDemo · Fraud Console</h1><p>Fraud line *611 · live view of what Ava does during the call</p></div>
+  <div class="brand"><h1>TelcoDemo · Fraud Console</h1><p>Fraud line +1 218 307 9189 · live view of what Ava does during the call</p></div>
   <div class="spacer"></div>
   <div class="clock mono" id="clock">--:--:--</div>
   <div class="live" id="live"><i></i>LIVE</div>
@@ -144,16 +156,19 @@ button.reset:hover{border-color:var(--muted)}
 <div class="grid">
   <section class="card caller" id="caller">
     <h2>Inbound caller <span class="tag t-blue" id="callerTag">Awaiting call</span></h2>
+    <div class="callbar" id="callbar"><span class="ph">📞</span><span id="callText">No call yet</span><span class="dur mono" id="callDur"></span></div>
     <div class="who">
       <div class="avatar" id="avatar">?</div>
       <div><div class="name" id="callerName">Unverified caller</div><div class="meta" id="callerMeta">Identity not confirmed yet</div></div>
     </div>
     <div class="checks">
+      <div class="check" id="ck0"><span class="ic">✓</span>Caller ID<span class="val" id="v0">—</span></div>
       <div class="check" id="ck1"><span class="ic">✓</span>Full name<span class="val" id="v1">—</span></div>
       <div class="check" id="ck2"><span class="ic">✓</span>Line, last 4 digits<span class="val mono" id="v2">—</span></div>
       <div class="check" id="ck3"><span class="ic">✓</span>Year of birth<span class="val mono" id="v3">—</span></div>
     </div>
-    <p class="note">Ava never asks for codes, passwords, PINs or the full ID number. <b>No account detail is shared before verification.</b></p>
+    <p class="note" id="callerNote">Caller ID is a risk signal, not proof: it can be spoofed. <b>No account detail is shared before verification.</b></p>
+    <div class="evals" id="evals"></div>
   </section>
 
   <section class="card request" id="request">
@@ -212,7 +227,9 @@ const fmt = t => new Date(t * 1000).toLocaleTimeString([], {hour: "2-digit", min
 const short = t => new Date(t * 1000).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"});
 const esc = s => String(s).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
 const ICONS = {verify: ["🪪", "t-green"], fail: ["⚠️", "t-red"], block: ["⛔", "t-green"], case: ["📁", "t-blue"],
-               sms: ["💬", "t-blue"], shield: ["🛡️", "t-green"], reset: ["↺", "t-dim"], info: ["•", "t-dim"]};
+               sms: ["💬", "t-blue"], shield: ["🛡️", "t-green"], reset: ["↺", "t-dim"], info: ["•", "t-dim"],
+               call: ["📞", "t-blue"], end: ["✅", "t-green"]};
+const FRAUD_LINE = "+1 218 307 9189";
 let prev = {}, offset = 0, state = null;
 
 function flash(id, key, value) {
@@ -234,8 +251,21 @@ function render(s) {
   $("callerMeta").textContent = ok ? `${verifiedCustomer.plan} · customer since ${verifiedCustomer.customer_since}`
                                    : bad ? `Details did not match · attempt ${ver.attempts}` : "Identity not confirmed yet";
   $("callerTag").className = "tag " + (ok ? "t-green" : bad ? "t-red" : "t-blue");
-  $("callerTag").textContent = ok ? "Verified" : bad ? "Not verified" : "Awaiting call";
+  $("callerTag").textContent = ok ? "Verified" : bad ? "Not verified" : (s.call && s.call.status === "live") ? "Verifying" : "Awaiting call";
   ["ck1", "ck2", "ck3"].forEach(id => $(id).className = "check" + (ok ? " ok" : bad ? " bad" : ""));
+  const call = s.call || {status: "idle"};
+  const phone = call.status !== "idle" && call.caller && call.caller !== "web test call";
+  $("ck0").className = "check" + (!phone ? "" : call.caller_id_match ? " ok" : " warn");
+  $("v0").textContent = !phone ? (ver.status !== "pending" ? "web call" : "—")
+                      : call.caller_id_match ? "matches ••" + call.line_on_file : "not on file";
+  $("callbar").className = "callbar " + (call.status === "live" ? "live" : call.status === "ended" ? "ended" : "");
+  $("callText").innerHTML = call.status === "live" ? `Live call from <span class="mono">${esc(call.caller)}</span>`
+    : call.status === "ended" ? `Call ended · <span class="mono">${esc(call.caller || "")}</span>`
+    : `No call yet · fraud line <span class="mono">${FRAUD_LINE}</span>`;
+  const ev = call.evaluation;
+  $("evals").innerHTML = ev && ev.criteria ? ev.criteria.map(c =>
+    `<div class="eval ${c.result === "success" ? "success" : c.result === "failure" ? "failure" : "unknown"}"><span class="ic">${c.result === "success" ? "✓" : c.result === "failure" ? "✕" : "?"}</span>Evaluation · ${esc(c.name.replace(/_/g, " "))}</div>`).join("") : "";
+  flash("caller", "call", call.status);
   $("v1").textContent = ok ? verifiedCustomer.name : "—";
   $("v2").textContent = ok ? "•• " + verifiedCustomer.line.slice(-4) : "—";
   $("v3").textContent = ok ? verifiedCustomer.birth_year : "—";
@@ -249,7 +279,7 @@ function render(s) {
   $("reqTag").className = "tag " + (blocked ? "t-green" : "t-amber");
   $("reqTag").textContent = blocked ? "Blocked" : "On hold";
   $("s3").className = "step " + (blocked ? "done" : "active");
-  $("s3d").textContent = blocked ? "Owner called *611" : "Waiting for the owner";
+  $("s3d").textContent = blocked ? "Owner called the fraud line" : "Waiting for the owner";
   $("s4").className = "step" + (blocked ? " blocked" : "");
   $("s4t").textContent = blocked ? "Blocked by Ava" : "Decision";
   $("s4d").textContent = blocked ? "Current SIM keeps working · " + short(req.resolved_at) : "Pending";
@@ -296,6 +326,9 @@ function tick() {
   $("clock").textContent = fmt(now);
   $("phClock").textContent = new Date(now * 1000).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"}).replace(/\s?[AP]M/i, "");
   if (!state) return;
+  const c = state.call || {};
+  const secs = c.status === "live" ? now - c.started_at : c.status === "ended" ? (c.duration || (c.ended_at - (c.started_at || c.ended_at))) : null;
+  $("callDur").textContent = secs == null ? "" : `${String(Math.floor(secs / 60)).padStart(2, "0")}:${String(Math.floor(secs % 60)).padStart(2, "0")}`;
   const req = state.requests[0];
   const total = req.hold_expires - req.hold_started;
   const end = req.status === "blocked" ? req.resolved_at : now;

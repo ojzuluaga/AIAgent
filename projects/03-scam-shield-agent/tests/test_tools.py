@@ -40,3 +40,39 @@ def test_block_twice_and_console():
     again = client.post("/tools/block_sim_swap", json={"customer_id": cid, "request_id": "SW-5521"}).json()
     assert again["blocked"] is False
     assert "Fraud Console" in client.get("/").text
+
+
+def test_call_start_matches_demo_caller(monkeypatch):
+    import app.main as m
+    monkeypatch.setattr(m, "DEMO_CALLER_NUMBER", "+57 300 555 1234")
+    r = client.post("/webhooks/call_start", json={"caller_id": "+573005551234", "agent_id": "a", "called_number": "+12183079189",
+                                                   "call_sid": "CA1", "conversation_id": "conv_1"}).json()
+    assert r["type"] == "conversation_initiation_client_data"
+    assert "matches" in r["dynamic_variables"]["caller_id_check"]
+    call = client.get("/api/state").json()["call"]
+    assert call["status"] == "live" and call["caller"] == "+57 ••• ••• 1234" and call["caller_id_match"]
+
+
+def test_call_start_unknown_caller():
+    r = client.post("/webhooks/call_start", json={"caller_id": "+14155550000"}).json()
+    assert "does not match" in r["dynamic_variables"]["caller_id_check"]
+
+
+def test_post_call_signature_and_evaluation(monkeypatch):
+    import hashlib, hmac, json, time
+    import app.main as m
+    monkeypatch.setattr(m, "WEBHOOK_SECRET", "s3cret")
+    body = json.dumps({"type": "post_call_transcription", "data": {
+        "conversation_id": "conv_1", "metadata": {"call_duration_secs": 184},
+        "analysis": {"call_successful": "success", "evaluation_criteria_results": {
+            "customer_protected": {"criteria_id": "customer_protected", "result": "success"},
+            "no_sensitive_data_requested": {"criteria_id": "no_sensitive_data_requested", "result": "success"}}}}})
+    t = str(int(time.time()))
+    sig = hmac.new(b"s3cret", f"{t}.{body}".encode(), hashlib.sha256).hexdigest()
+    bad = client.post("/webhooks/post_call", content=body, headers={"ElevenLabs-Signature": f"t={t},v0=00"})
+    assert bad.status_code == 401
+    ok = client.post("/webhooks/post_call", content=body, headers={"ElevenLabs-Signature": f"t={t},v0={sig}"})
+    assert ok.status_code == 200
+    call = client.get("/api/state").json()["call"]
+    assert call["status"] == "ended" and call["duration"] == 184
+    assert [c["result"] for c in call["evaluation"]["criteria"]] == ["success", "success"]

@@ -22,3 +22,7 @@ services:
     envVars:
       - key: TOOLS_API_KEY
         generateValue: true
+      - key: DEMO_CALLER_NUMBER
+        sync: false
+      - key: ELEVENLABS_WEBHOOK_SECRET
+        sync: false
