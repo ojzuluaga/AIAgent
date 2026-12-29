@@ -12,7 +12,7 @@ The backend sends these when it starts the call. For tests in the dashboard, set
 
 | Variable | Example |
 |----------|---------|
-| `customer_name` | Laura |
+| `customer_name` | Daniel |
 | `line_last4` | 2233 |
 | `request_store` | TelcoDemo store at Unicentro, Bogotá |
 | `request_time` | 9:00 a.m. today |

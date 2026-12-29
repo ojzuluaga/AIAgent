@@ -1,6 +1,6 @@
 # Scam Shield agent — configuration text (inbound version)
 
-Laura received an SMS from TelcoDemo saying a SIM replacement was requested in her name. She did not ask for it, so she calls TelcoDemo. Ava answers. Copy each block into the matching field in ElevenLabs.
+Daniel received an SMS from TelcoDemo saying a SIM replacement was requested in his name. He did not ask for it, so he calls TelcoDemo. Ava answers. Copy each block into the matching field in ElevenLabs.
 
 The outbound version (Ava calls the customer) is kept as plan B in `system_prompt_outbound.md`.
 
@@ -80,4 +80,4 @@ Plus the system tools **End call** and **Language detection**.
 
 ## Demo identity (fictional)
 
-Laura Gómez · line ending 2233 · born 1988 · pending request SW-5521 at TelcoDemo Unicentro, 9:00 a.m.
+Daniel Restrepo · line ending 2233 · born 1988 · pending request SW-5521 at TelcoDemo Unicentro, 9:00 a.m.

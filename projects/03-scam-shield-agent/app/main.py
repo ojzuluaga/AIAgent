@@ -1,7 +1,7 @@
 """Scam Shield backend: the tools Ava (ElevenLabs voice agent) calls during an INBOUND call.
 
-Story: a scammer asked for a replacement SIM in Laura's name. TelcoDemo put the swap
-on hold and texted Laura. Laura calls TelcoDemo, and Ava stops the fraud in one call.
+Story: a scammer asked for a replacement SIM in Daniel's name. TelcoDemo put the swap
+on hold and texted Daniel. Daniel calls TelcoDemo, and Ava stops the fraud in one call.
 
 Agent tools (webhook tools in ElevenLabs, header X-API-Key):
   POST /tools/verify_customer       check name + last 4 digits of the line + birth year
@@ -23,6 +23,7 @@ Demo endpoints (for the Loom recording):
 
 from __future__ import annotations
 
+import asyncio
 import copy
 import hashlib
 import hmac
@@ -36,6 +37,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Literal, Optional
 
+import httpx
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import FileResponse, RedirectResponse
 from pydantic import BaseModel, Field
@@ -44,10 +46,13 @@ DATA_FILE = Path(__file__).resolve().parent.parent / "data" / "demo_data.json"
 CONSOLE_FILE = Path(__file__).resolve().parent / "static" / "console.html"
 HOLD_SECONDS = 30 * 60
 API_KEY = os.getenv("TOOLS_API_KEY", "")  # empty = no key required (local testing only)
-# The phone that plays Laura in the demo. Set it in Render, never in the repository.
+# The phone that plays Daniel in the demo. Set it in Render, never in the repository.
 DEMO_CALLER_NUMBER = os.getenv("DEMO_CALLER_NUMBER", "")
 FRAUD_LINE_NUMBER = os.getenv("FRAUD_LINE_NUMBER", "+1 218 307 9189")
 WEBHOOK_SECRET = os.getenv("ELEVENLABS_WEBHOOK_SECRET", "")  # HMAC secret of the post-call webhook
+# Read-only ElevenLabs API key: lets the console follow the transcript and the evaluation of phone calls.
+ELEVENLABS_API_KEY = os.getenv("ELEVENLABS_API_KEY", "")
+ELEVENLABS_API = "https://api.elevenlabs.io/v1/convai/conversations/"
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger("scamshield")
@@ -70,8 +75,8 @@ def reset_state() -> None:
         r["hold_started"] = started
         r["hold_expires"] = started + HOLD_SECONDS
         r["resolved_at"] = None
-    laura = STATE["customers"][0]
-    STATE["sms"] = [{"to": f"••{laura['line'][-4:]}", "at": started - 240, "kind": "alert",
+    owner = STATE["customers"][0]
+    STATE["sms"] = [{"to": f"••{owner['line'][-4:]}", "at": started - 240, "kind": "alert",
                      "text": "TelcoDemo: a SIM replacement was requested for your line at TelcoDemo Unicentro. "
                              f"If it wasn't you, call our fraud line {FRAUD_LINE_NUMBER}. We will never ask you for codes."}]
 
@@ -86,7 +91,7 @@ def digits(value: Optional[str]) -> str:
 
 
 def simplify(text: Optional[str]) -> str:
-    """Lowercase, no accents, single spaces: 'Laura  Gómez' -> 'laura gomez'."""
+    """Lowercase, no accents, single spaces: 'Daniel  Réstrepo' -> 'daniel restrepo'."""
     text = unicodedata.normalize("NFKD", text or "").encode("ascii", "ignore").decode()
     return " ".join(text.lower().split())
 
@@ -110,7 +115,7 @@ def mask_number(number: str) -> str:
 
 
 def customer_for_caller(caller_id: str) -> Optional[dict]:
-    """The demo phone stands in for Laura's line; any real customer line also matches itself."""
+    """The demo phone stands in for the demo customer's line; any real customer line also matches itself."""
     d = digits(caller_id)
     if not d:
         return None
@@ -133,6 +138,73 @@ def require_webhook_signature(raw: bytes, header: str) -> None:
     expected = hmac.new(WEBHOOK_SECRET.encode(), f"{timestamp}.{raw.decode()}".encode(), hashlib.sha256).hexdigest()
     if not hmac.compare_digest(expected, signature):
         raise HTTPException(status_code=401, detail="Invalid signature")
+
+
+def parse_transcript(items) -> list:
+    """Keeps what the console shows: who spoke, what was said, and which tools ran."""
+    lines = []
+    for item in items or []:
+        if not isinstance(item, dict):
+            continue
+        tools = [t.get("tool_name") for t in (item.get("tool_calls") or []) if isinstance(t, dict) and t.get("tool_name")]
+        message = (item.get("message") or "").strip()
+        if message or tools:
+            lines.append({"role": "agent" if item.get("role") == "agent" else "user", "text": message,
+                          "t": item.get("time_in_call_secs"), "tools": tools})
+    return lines
+
+
+def parse_evaluation(analysis: dict) -> Optional[dict]:
+    criteria = (analysis or {}).get("evaluation_criteria_results") or {}
+    results = [{"name": c.get("criteria_id") or name, "result": c.get("result", "unknown")}
+               for name, c in criteria.items() if isinstance(c, dict)]
+    if not results and not (analysis or {}).get("call_successful"):
+        return None
+    return {"call_successful": analysis.get("call_successful"), "criteria": results}
+
+
+def finish_call(duration, evaluation: Optional[dict], conversation_id: Optional[str]) -> None:
+    call = STATE["call"]
+    first_time = call.get("status") != "ended"
+    call.update({"status": "ended", "duration": duration or call.get("duration"),
+                 "ended_at": call.get("ended_at") or time.time(),
+                 "conversation_id": conversation_id or call.get("conversation_id")})
+    if evaluation:
+        call["evaluation"] = evaluation
+    if first_time:
+        event(f"Call ended after {duration or '?'} s", "end")
+    if evaluation and not call.get("evaluation_logged"):
+        passed = sum(1 for c in evaluation["criteria"] if c["result"] == "success")
+        event(f"Evaluation: {passed}/{len(evaluation['criteria'])} criteria passed", "end")
+        call["evaluation_logged"] = True
+
+
+async def follow_conversation(conversation_id: str) -> None:
+    """Polls ElevenLabs while a phone call is live, then until its analysis is ready (about 3 min max)."""
+    ended_at = None
+    async with httpx.AsyncClient(timeout=8) as client:
+        for _ in range(900):
+            if STATE["call"].get("conversation_id") != conversation_id:
+                return  # demo reset or a newer call
+            try:
+                r = await client.get(ELEVENLABS_API + conversation_id, headers={"xi-api-key": ELEVENLABS_API_KEY})
+                if r.status_code == 200:
+                    data = r.json()
+                    lines = parse_transcript(data.get("transcript"))
+                    if lines:
+                        STATE["call"]["transcript"] = lines
+                    if data.get("status") in ("processing", "done", "failed"):
+                        ended_at = ended_at or time.time()
+                        evaluation = parse_evaluation(data.get("analysis") or {})
+                        finish_call((data.get("metadata") or {}).get("call_duration_secs"), evaluation, conversation_id)
+                        if (evaluation and data.get("status") == "done") or time.time() - ended_at > 180:
+                            return
+                elif r.status_code in (401, 403):
+                    event("Transcript unavailable: ElevenLabs rejected ELEVENLABS_API_KEY", "fail")
+                    return
+            except Exception as exc:  # network hiccup: keep trying
+                log.warning("Polling %s failed: %s", conversation_id, exc)
+            await asyncio.sleep(1.5)
 
 
 def get_customer(customer_id: str) -> dict:
@@ -279,7 +351,9 @@ async def call_start(request: Request) -> dict:
     masked = mask_number(caller_id)
     STATE["call"] = {"status": "live", "started_at": time.time(), "caller": masked,
                      "caller_id_match": bool(customer), "line_on_file": customer["line"][-4:] if customer else None,
-                     "conversation_id": body.get("conversation_id"), "evaluation": None}
+                     "conversation_id": body.get("conversation_id"), "evaluation": None, "transcript": []}
+    if ELEVENLABS_API_KEY and body.get("conversation_id"):
+        asyncio.create_task(follow_conversation(body["conversation_id"]))
     if customer:
         event(f"Incoming call from {masked} – caller ID matches line ••{customer['line'][-4:]}", "call")
         check = "matches a TelcoDemo line on file. Treat it as a risk signal only, not as proof of identity"
@@ -299,19 +373,13 @@ async def post_call(request: Request) -> dict:
     if payload.get("type") != "post_call_transcription":
         return {"ignored": payload.get("type")}
     data = payload.get("data") or {}
-    analysis = data.get("analysis") or {}
-    criteria = analysis.get("evaluation_criteria_results") or {}
-    results = [{"name": c.get("criteria_id") or name, "result": c.get("result", "unknown")}
-               for name, c in criteria.items() if isinstance(c, dict)]
-    passed = sum(1 for c in results if c["result"] == "success")
-    duration = (data.get("metadata") or {}).get("call_duration_secs")
-    call = STATE["call"] if STATE["call"].get("status") != "idle" else {"caller": "web test call"}
-    call.update({"status": "ended", "ended_at": time.time(), "duration": duration,
-                 "conversation_id": data.get("conversation_id"),
-                 "evaluation": {"call_successful": analysis.get("call_successful"), "criteria": results}})
-    STATE["call"] = call
-    summary = f"{passed}/{len(results)} evaluation criteria passed" if results else "no evaluation criteria"
-    event(f"Call ended ({duration or '?'} s) – {summary}", "end")
+    if STATE["call"].get("status") == "idle":
+        STATE["call"] = {"status": "live", "caller": "web test call", "started_at": time.time()}
+    lines = parse_transcript(data.get("transcript"))
+    if lines:
+        STATE["call"]["transcript"] = lines
+    finish_call((data.get("metadata") or {}).get("call_duration_secs"),
+                parse_evaluation(data.get("analysis") or {}), data.get("conversation_id"))
     return {"received": True}
 
 

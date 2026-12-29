@@ -11,14 +11,14 @@ def setup_function():
 
 def verify():
     r = client.post("/tools/verify_customer",
-                    json={"full_name": "laura gomez", "line_last4": "2233", "birth_year": "1988"})
+                    json={"full_name": "daniel restrepo", "line_last4": "2233", "birth_year": "1988"})
     return r.json()
 
 
 def test_verify_ok_and_wrong_year():
     assert verify()["verified"] is True
     bad = client.post("/tools/verify_customer",
-                      json={"full_name": "Laura", "line_last4": "2233", "birth_year": "1990"}).json()
+                      json={"full_name": "Daniel", "line_last4": "2233", "birth_year": "1990"}).json()
     assert bad["verified"] is False
 
 
@@ -76,3 +76,36 @@ def test_post_call_signature_and_evaluation(monkeypatch):
     call = client.get("/api/state").json()["call"]
     assert call["status"] == "ended" and call["duration"] == 184
     assert [c["result"] for c in call["evaluation"]["criteria"]] == ["success", "success"]
+
+
+def test_follow_conversation_fills_transcript_and_evaluation(monkeypatch):
+    import asyncio
+    import httpx
+    import app.main as m
+    calls = {"n": 0}
+
+    def handler(request):
+        calls["n"] += 1
+        live = calls["n"] == 1
+        body = {"status": "in-progress" if live else "done",
+                "transcript": [{"role": "agent", "message": "Hi, you've reached TelcoDemo's fraud line.", "time_in_call_secs": 0},
+                               {"role": "user", "message": "Someone asked for a new SIM, it wasn't me.", "time_in_call_secs": 4},
+                               {"role": "agent", "message": None, "time_in_call_secs": 20,
+                                "tool_calls": [{"tool_name": "verify_customer", "request_id": "1", "params_as_json": "{}",
+                                                "tool_has_been_called": True}]}],
+                "metadata": {"call_duration_secs": 150},
+                "analysis": None if live else {"call_successful": "success", "evaluation_criteria_results": {
+                    "customer_protected": {"criteria_id": "customer_protected", "result": "success", "rationale": "ok"}}}}
+        return httpx.Response(200, json=body)
+
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr(m.httpx, "AsyncClient", lambda **kw: real_client(transport=httpx.MockTransport(handler)))
+    real_sleep = asyncio.sleep
+    monkeypatch.setattr(m.asyncio, "sleep", lambda s: real_sleep(0))
+    m.STATE["call"] = {"status": "live", "conversation_id": "conv_9", "started_at": 0}
+    asyncio.run(m.follow_conversation("conv_9"))
+    call = m.STATE["call"]
+    assert call["status"] == "ended" and call["duration"] == 150
+    assert [l["role"] for l in call["transcript"]] == ["agent", "user", "agent"]
+    assert call["transcript"][2]["tools"] == ["verify_customer"]
+    assert call["evaluation"]["criteria"][0]["result"] == "success"

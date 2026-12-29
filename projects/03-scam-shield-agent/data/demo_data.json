@@ -2,7 +2,7 @@
   "customers": [
     {
       "customer_id": "C-1001",
-      "name": "Laura Gómez",
+      "name": "Daniel Restrepo",
       "line": "3001112233",
       "birth_year": "1988",
       "plan": "Postpaid 40GB",

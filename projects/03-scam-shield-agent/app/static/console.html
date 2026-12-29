@@ -28,7 +28,7 @@ header{display:flex;align-items:center;gap:16px;margin-bottom:20px}
 button.reset{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:9px;padding:8px 14px;font:500 13px Inter;cursor:pointer}
 button.reset:hover{border-color:var(--muted)}
 
-.grid{display:grid;grid-template-columns:1fr 1.25fr 340px;grid-template-areas:"caller request phone" "case shield phone" "feed feed phone";gap:16px}
+.grid{display:grid;grid-template-columns:1fr 1.25fr 340px;grid-template-areas:"caller request phone" "case shield phone" "transcript feed phone";gap:16px}
 .card{background:linear-gradient(180deg,var(--panel2),var(--panel));border:1px solid var(--line);border-radius:16px;padding:18px 20px;position:relative;overflow:hidden;transition:border-color .4s}
 .card.flash{animation:flash 1.4s ease-out}
 @keyframes flash{0%{border-color:var(--green);box-shadow:0 0 0 3px rgba(47,209,139,.25)}100%{border-color:var(--line);box-shadow:none}}
@@ -140,7 +140,18 @@ button.reset:hover{border-color:var(--muted)}
 .toast{margin:0 10px 10px;background:rgba(255,255,255,.92);border-radius:16px;padding:10px 12px;font-size:12px;box-shadow:0 6px 20px rgba(0,0,0,.12);display:none}
 .toast.show{display:block;animation:pop .45s}
 .toast b{display:block;font-size:12.5px;margin-bottom:2px}
-@media (max-width:1200px){.grid{grid-template-columns:1fr 1fr;grid-template-areas:"caller request" "case shield" "feed feed" "phone phone"}}
+/* transcript */
+.transcript{grid-area:transcript}
+.lines{display:flex;flex-direction:column;gap:9px;max-height:300px;overflow:auto;padding-right:4px}
+.line{display:flex;flex-direction:column;max-width:88%;animation:slide .4s ease-out}
+.line.user{align-self:flex-end;align-items:flex-end}
+.line .who2{font-size:10.5px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--dim);margin-bottom:4px}
+.line .msg{font-size:13.5px;line-height:1.45;padding:9px 12px;border-radius:12px}
+.line.agent .msg{background:var(--green-bg);border:1px solid rgba(47,209,139,.25);border-top-left-radius:4px}
+.line.user .msg{background:var(--blue-bg);border:1px solid rgba(90,169,255,.25);border-top-right-radius:4px}
+.toolchip{font-family:"JetBrains Mono",monospace;font-size:11px;color:var(--amber);background:var(--amber-bg);border-radius:6px;padding:3px 8px;margin-top:5px}
+.line.tool{align-self:flex-start}
+@media (max-width:1200px){.grid{grid-template-columns:1fr 1fr;grid-template-areas:"caller request" "case shield" "transcript feed" "phone phone"}}
 </style>
 </head>
 <body>
@@ -205,13 +216,18 @@ button.reset:hover{border-color:var(--muted)}
     <div class="feats"><span class="feat">🔒 SIM swap lock</span><span class="feat">📞 Scam call alerts</span><span class="feat">⚡ Priority fraud team</span></div>
   </section>
 
+  <section class="card transcript" id="transcriptCard">
+    <h2>Call transcript <span class="tag t-dim" id="trTag">Waiting</span></h2>
+    <div class="lines" id="lines"><div class="empty">The conversation appears here during a phone call</div></div>
+  </section>
+
   <section class="card feed">
     <h2>Activity</h2>
     <div class="events" id="events"></div>
   </section>
 
   <div class="phone-wrap">
-    <div class="phone-label">Laura's phone</div>
+    <div class="phone-label" id="phoneLabel">Customer's phone</div>
     <div class="phone"><div class="screen">
       <div class="status"><span id="phClock">9:05</span><span class="island"></span><span>5G ▮▮▮</span></div>
       <div class="toast" id="toast"><b>TelcoDemo</b><span id="toastText"></span></div>
@@ -240,7 +256,8 @@ function flash(id, key, value) {
 
 function render(s) {
   state = s;
-  const laura = s.customers[0], req = s.requests[0], ver = s.verification;
+  const owner = s.customers[0], req = s.requests[0], ver = s.verification;
+  $("phoneLabel").textContent = owner.name.split(" ")[0] + "'s phone";
   const verifiedCustomer = s.customers.find(c => c.customer_id === ver.customer_id);
 
   // caller
@@ -296,12 +313,29 @@ function render(s) {
   flash("case", "case", s.cases.length);
 
   // shield
-  const on = !!laura.scam_shield;
+  const on = !!owner.scam_shield;
   $("switch").className = "switch" + (on ? " on" : "");
   $("shield").classList.toggle("on", on);
-  $("shTitle").textContent = on ? "Active for " + laura.name : "Not active · " + laura.name;
+  $("shTitle").textContent = on ? "Active for " + owner.name : "Not active · " + owner.name;
   $("shSub").textContent = on ? "First month free · then COP 6,900/month" : "COP 6,900/month · first month free";
   flash("shield", "shield", on);
+
+  // transcript
+  const lines = (s.call && s.call.transcript) || [];
+  const st = s.call ? s.call.status : "idle";
+  $("trTag").className = "tag " + (st === "live" ? "t-green" : st === "ended" ? "t-blue" : "t-dim");
+  $("trTag").textContent = st === "live" ? "Live" : st === "ended" ? "Full call" : "Waiting";
+  const key = JSON.stringify(lines);
+  if (prev.lines !== key) {
+    const first = owner.name.split(" ")[0];
+    $("lines").innerHTML = lines.length ? lines.map(l => {
+      const tools = (l.tools || []).map(t => `<span class="toolchip">⚙ ${esc(t)}</span>`).join("");
+      if (!l.text) return `<div class="line tool">${tools}</div>`;
+      return `<div class="line ${l.role}"><span class="who2">${l.role === "agent" ? "Ava" : "Caller"}${l.t != null ? " · " + Math.floor(l.t / 60) + ":" + String(l.t % 60).padStart(2, "0") : ""}</span><div class="msg">${esc(l.text)}</div>${tools}</div>`;
+    }).join("") : `<div class="empty">${st === "live" ? "Listening…" : "The conversation appears here during a phone call"}</div>`;
+    $("lines").scrollTop = $("lines").scrollHeight;
+    prev.lines = key;
+  }
 
   // feed
   $("events").innerHTML = s.events.map(e => {
