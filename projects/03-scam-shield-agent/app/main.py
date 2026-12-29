@@ -174,8 +174,12 @@ def finish_call(duration, evaluation: Optional[dict], conversation_id: Optional[
     if first_time:
         event(f"Call ended after {duration or '?'} s", "end")
     if evaluation and not call.get("evaluation_logged"):
-        passed = sum(1 for c in evaluation["criteria"] if c["result"] == "success")
-        event(f"Evaluation: {passed}/{len(evaluation['criteria'])} criteria passed", "end")
+        criteria = evaluation["criteria"]
+        if criteria:
+            passed = sum(1 for c in criteria if c["result"] == "success")
+            event(f"Evaluation: {passed}/{len(criteria)} criteria passed", "end")
+        else:
+            event(f"ElevenLabs analysis: call {evaluation.get('call_successful') or 'unknown'}", "end")
         call["evaluation_logged"] = True
 
 

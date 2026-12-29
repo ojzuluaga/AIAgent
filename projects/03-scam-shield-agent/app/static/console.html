@@ -338,13 +338,16 @@ function render(s) {
   }
 
   // feed
+  const evKey = JSON.stringify(s.events);
+  if (prev.events !== evKey) { prev.events = evKey;
   $("events").innerHTML = s.events.map(e => {
     const [ic, cls] = ICONS[e.kind] || ICONS.info;
     return `<div class="ev"><span class="k ${cls}">${ic}</span>${esc(e.text)}<time class="mono">${fmt(e.at)}</time></div>`;
-  }).join("") || `<div class="empty">Waiting for activity</div>`;
+  }).join("") || `<div class="empty">Waiting for activity</div>`; }
 
   // phone
-  const n = s.sms.length;
+  const n = s.sms.length, smsKey = JSON.stringify(s.sms);
+  if (prev.smsKey !== smsKey) {
   $("msgs").innerHTML = s.sms.map(m => `<div class="msg-time">Today ${short(m.at)}</div><div class="bubble">${esc(m.text)}</div>`).join("");
   if (prev.sms !== undefined && n > prev.sms) {
     $("toastText").textContent = s.sms[n - 1].text;
@@ -352,7 +355,7 @@ function render(s) {
     setTimeout(() => $("toast").classList.remove("show"), 5000);
   }
   prev.sms = n;
-  $("msgs").scrollTop = $("msgs").scrollHeight;
+  $("msgs").scrollTop = $("msgs").scrollHeight; prev.smsKey = smsKey; } else { prev.sms = n; }
 }
 
 function tick() {
