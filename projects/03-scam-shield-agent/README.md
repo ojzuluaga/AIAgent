@@ -36,6 +36,8 @@ uvicorn app.main:app --reload    # console at http://localhost:8000
 python -m pytest -q
 ```
 
+**Two ways to call Ava:** dial +1 218 307 9189 (real phone call: caller ID check, transcript shown when the call ends), or click **📞 Call Ava** on the console (browser call with a live transcript, using the ElevenLabs JS SDK served from `app/static/vendor`).
+
 **Before each demo take:** open `https://<url>/` and click **Reset demo**. Keep the console next to the call. The console shows the request switching from *on hold* to *blocked*, the case and the SMS as Ava works.
 
 ## Environment variables (Render)

@@ -109,3 +109,13 @@ def test_follow_conversation_fills_transcript_and_evaluation(monkeypatch):
     assert [l["role"] for l in call["transcript"]] == ["agent", "user", "agent"]
     assert call["transcript"][2]["tools"] == ["verify_customer"]
     assert call["evaluation"]["criteria"][0]["result"] == "success"
+
+
+def test_web_call_start_and_end():
+    r = client.post("/demo/web_call_start", json={"conversation_id": "conv_web1"})
+    assert r.status_code == 200
+    call = client.get("/api/state").json()["call"]
+    assert call["status"] == "live" and call["caller"] == "web call"
+    client.post("/demo/web_call_end", json={"conversation_id": "conv_web1"})
+    assert client.get("/api/state").json()["call"]["status"] == "ended"
+    assert client.get("/static/vendor/elevenlabs-client-1.45.0.js").status_code == 200

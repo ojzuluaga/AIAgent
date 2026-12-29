@@ -27,6 +27,9 @@ header{display:flex;align-items:center;gap:16px;margin-bottom:20px}
 .clock{font-size:13px;color:var(--muted)}
 button.reset{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:9px;padding:8px 14px;font:500 13px Inter;cursor:pointer}
 button.reset:hover{border-color:var(--muted)}
+button.call{background:var(--green);color:#06201A;border:0;border-radius:9px;padding:8px 16px;font:600 13px Inter;cursor:pointer}
+button.call.on{background:var(--red);color:#fff}
+button.call:disabled{opacity:.6;cursor:wait}
 
 .grid{display:grid;grid-template-columns:1fr 1.25fr 340px;grid-template-areas:"caller request phone" "case shield phone" "transcript feed phone";gap:16px}
 .card{background:linear-gradient(180deg,var(--panel2),var(--panel));border:1px solid var(--line);border-radius:16px;padding:18px 20px;position:relative;overflow:hidden;transition:border-color .4s}
@@ -161,6 +164,7 @@ button.reset:hover{border-color:var(--muted)}
   <div class="spacer"></div>
   <div class="clock mono" id="clock">--:--:--</div>
   <div class="live" id="live"><i></i>LIVE</div>
+  <button class="call" id="callBtn" title="Talk to Ava from this browser, with a live transcript">📞 Call Ava</button>
   <form method="post" action="/demo/reset"><button class="reset">Reset demo</button></form>
 </header>
 
@@ -237,6 +241,7 @@ button.reset:hover{border-color:var(--muted)}
   </div>
 </div>
 
+<script src="/static/vendor/elevenlabs-client-1.45.0.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const fmt = t => new Date(t * 1000).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit", second: "2-digit"});
@@ -247,6 +252,42 @@ const ICONS = {verify: ["🪪", "t-green"], fail: ["⚠️", "t-red"], block: ["
                call: ["📞", "t-blue"], end: ["✅", "t-green"]};
 const FRAUD_LINE = "+1 218 307 9189";
 let prev = {}, offset = 0, state = null;
+let session = null, liveLines = [], liveStart = 0, liveConv = null;
+
+async function startCall() {
+  const btn = $("callBtn");
+  if (session) { btn.disabled = true; await session.endSession(); return; }
+  if (!window.ElevenLabsClient || !state) return;
+  btn.disabled = true; btn.textContent = "Connecting…";
+  liveLines = []; liveStart = Date.now() / 1000;
+  try {
+    session = await ElevenLabsClient.Conversation.startSession({
+      agentId: state.agent_id,
+      dynamicVariables: {caller_id_check: "not available (web call)"},
+      onConnect: ({conversationId}) => {
+        liveConv = conversationId;
+        fetch("/demo/web_call_start", {method: "POST", headers: {"Content-Type": "application/json"},
+                                         body: JSON.stringify({conversation_id: conversationId})});
+      },
+      onMessage: m => {
+        if (!m || !m.message) return;
+        const role = m.role || (m.source === "ai" ? "agent" : "user");
+        liveLines.push({role, text: m.message, t: Math.floor(Date.now() / 1000 - liveStart), tools: []});
+        if (state) render(state);
+      },
+      onDisconnect: () => {
+        if (liveConv) fetch("/demo/web_call_end", {method: "POST", headers: {"Content-Type": "application/json"},
+                                                   body: JSON.stringify({conversation_id: liveConv})});
+        session = null; btn.disabled = false; btn.className = "call"; btn.textContent = "📞 Call Ava";
+      },
+      onError: e => console.error("ElevenLabs", e),
+    });
+    btn.disabled = false; btn.className = "call on"; btn.textContent = "End call";
+  } catch (e) {
+    session = null; btn.disabled = false; btn.className = "call"; btn.textContent = "📞 Call Ava";
+    alert("Could not start the call: " + (e && e.message ? e.message : e) + "\nAllow the microphone and try again.");
+  }
+}
 
 function flash(id, key, value) {
   const v = JSON.stringify(value);
@@ -271,12 +312,13 @@ function render(s) {
   $("callerTag").textContent = ok ? "Verified" : bad ? "Not verified" : (s.call && s.call.status === "live") ? "Verifying" : "Awaiting call";
   ["ck1", "ck2", "ck3"].forEach(id => $(id).className = "check" + (ok ? " ok" : bad ? " bad" : ""));
   const call = s.call || {status: "idle"};
-  const phone = call.status !== "idle" && call.caller && call.caller !== "web test call";
+  const phone = call.status !== "idle" && call.caller && !["web test call", "web call"].includes(call.caller);
   $("ck0").className = "check" + (!phone ? "" : call.caller_id_match ? " ok" : " warn");
   $("v0").textContent = !phone ? (ver.status !== "pending" ? "web call" : "—")
                       : call.caller_id_match ? "matches ••" + call.line_on_file : "not on file";
   $("callbar").className = "callbar " + (call.status === "live" ? "live" : call.status === "ended" ? "ended" : "");
-  $("callText").innerHTML = call.status === "live" ? `Live call from <span class="mono">${esc(call.caller)}</span>`
+  $("callText").innerHTML = call.status === "live" && call.caller === "web call" ? "Live browser call"
+    : call.status === "live" ? `Live call from <span class="mono">${esc(call.caller)}</span>`
     : call.status === "ended" ? `Call ended · <span class="mono">${esc(call.caller || "")}</span>`
     : `No call yet · fraud line <span class="mono">${FRAUD_LINE}</span>`;
   const ev = call.evaluation;
@@ -321,8 +363,10 @@ function render(s) {
   flash("shield", "shield", on);
 
   // transcript
-  const lines = (s.call && s.call.transcript) || [];
-  const st = s.call ? s.call.status : "idle";
+  if ((!s.call || s.call.status === "idle") && !session) liveLines = [];
+  const backendLines = (s.call && s.call.transcript) || [];
+  const lines = backendLines.length ? backendLines : liveLines;
+  const st = session ? "live" : s.call ? s.call.status : "idle";
   $("trTag").className = "tag " + (st === "live" ? "t-green" : st === "ended" ? "t-blue" : "t-dim");
   $("trTag").textContent = st === "live" ? "Live" : st === "ended" ? "Full call" : "Waiting";
   const key = JSON.stringify(lines);
@@ -388,6 +432,7 @@ async function poll() {
     $("live").className = "live";
   } catch (e) { $("live").className = "live off"; }
 }
+$("callBtn").addEventListener("click", startCall);
 poll(); setInterval(poll, 1000); setInterval(tick, 250);
 </script>
 </body>

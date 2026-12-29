@@ -40,6 +40,7 @@ from typing import Literal, Optional
 import httpx
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 DATA_FILE = Path(__file__).resolve().parent.parent / "data" / "demo_data.json"
@@ -53,11 +54,14 @@ WEBHOOK_SECRET = os.getenv("ELEVENLABS_WEBHOOK_SECRET", "")  # HMAC secret of th
 # Read-only ElevenLabs API key: lets the console follow the transcript and the evaluation of phone calls.
 ELEVENLABS_API_KEY = os.getenv("ELEVENLABS_API_KEY", "")
 ELEVENLABS_API = "https://api.elevenlabs.io/v1/convai/conversations/"
+# Public agent the console's "Call Ava" button talks to (browser call with live transcript).
+AGENT_ID = os.getenv("ELEVENLABS_AGENT_ID", "agent_2801matg6pj1fngtq9svqyhgcqtz")
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger("scamshield")
 
 app = FastAPI(title="Scam Shield – TelcoDemo agent tools", version="1.0.0")
+app.mount("/static", StaticFiles(directory=Path(__file__).resolve().parent / "static"), name="static")
 
 SEED: dict = json.loads(DATA_FILE.read_text(encoding="utf-8"))
 STATE: dict = {}
@@ -389,6 +393,29 @@ async def post_call(request: Request) -> dict:
 
 # ---------- demo endpoints ----------
 
+class WebCall(BaseModel):
+    conversation_id: str = Field(..., min_length=3, max_length=100)
+
+
+@app.post("/demo/web_call_start")
+async def web_call_start(req: WebCall) -> dict:
+    """The console's "Call Ava" button reports its browser call, so the console can follow it like a phone call."""
+    STATE["call"] = {"status": "live", "started_at": time.time(), "caller": "web call", "caller_id_match": False,
+                     "line_on_file": None, "conversation_id": req.conversation_id, "evaluation": None, "transcript": []}
+    event("Browser call started from the console", "call")
+    if ELEVENLABS_API_KEY:
+        asyncio.create_task(follow_conversation(req.conversation_id))
+    return {"ok": True}
+
+
+@app.post("/demo/web_call_end")
+async def web_call_end(req: WebCall) -> dict:
+    call = STATE["call"]
+    if call.get("conversation_id") == req.conversation_id and call.get("status") == "live":
+        finish_call(int(time.time() - call.get("started_at", time.time())), None, req.conversation_id)
+    return {"ok": True}
+
+
 @app.post("/demo/reset")
 def demo_reset() -> RedirectResponse:
     reset_state()
@@ -398,7 +425,7 @@ def demo_reset() -> RedirectResponse:
 
 @app.get("/api/state")
 def api_state() -> dict:
-    return {"server_time": time.time(), "customers": STATE["customers"], "requests": STATE["requests"],
+    return {"server_time": time.time(), "agent_id": AGENT_ID, "customers": STATE["customers"], "requests": STATE["requests"],
             "verification": STATE["verification"], "call": STATE["call"], "cases": STATE["cases"], "sms": STATE["sms"],
             "events": STATE["events"]}
 
